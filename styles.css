@@ -898,15 +898,51 @@ h3 {
   background: rgba(228, 163, 54, 0.16);
 }
 
+.sug-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sug-cover {
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid rgba(244, 234, 217, 0.16);
+  background: #2b1d16;
+}
+
+.sug-cover-fallback {
+  display: grid;
+  place-items: center;
+  color: var(--brass);
+  font-size: 1rem;
+}
+
+.sug-info {
+  min-width: 0;
+  flex: 1;
+}
+
 .sug-title {
   font-weight: 700;
   font-size: 0.94rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sug-sub {
   font-size: 0.78rem;
   color: var(--text-muted);
   margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sug-year {
