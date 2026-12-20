@@ -1,4 +1,4 @@
-import { STAGES, getSongById, searchCatalog } from './songs.js';
+import { STAGES, getCatalogCount, getSongById, loadCatalog, searchCatalog } from './songs.js';
 import {
   fetchTrackMetadata,
   onPlaybackChange,
@@ -207,7 +207,7 @@ function renderLobby() {
   return `
     ${renderHeader()}
     <section class="lobby-hero">
-      <div class="eyebrow">2000s &amp; 2010s Bollywood Duel</div>
+      <div class="eyebrow">2000s &amp; 2010s Bollywood Duel · ${getCatalogCount().toLocaleString()} Songs</div>
       <h1 class="hero-title">Name the track in <em>0.1 seconds</em>.</h1>
       <p class="hero-sub">
         Spin the vinyl on two devices at once. Guess early for 1,000 points—or reveal the next clip from 0.1s up to 15s.
@@ -1049,4 +1049,11 @@ document.addEventListener('click', (e) => {
   }
 });
 
-render();
+loadCatalog()
+  .then(() => {
+    render();
+  })
+  .catch((err) => {
+    state.error = err.message || 'Could not load Bollywood song catalog.';
+    render();
+  });
