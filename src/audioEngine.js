@@ -101,6 +101,20 @@ export async function fetchTrackMetadata(song) {
     return metadataCache.get(song.id);
   }
 
+  // Fast path: catalog.json already ships verified previewUrl & artworkUrl100
+  if (song.previewUrl) {
+    const meta = {
+      previewUrl: song.previewUrl,
+      artworkUrl: upgradeArtwork(song.artworkUrl100),
+      artistName: song.artist,
+      trackName: song.title,
+      collectionName: song.movie,
+      releaseYear: song.year,
+    };
+    metadataCache.set(song.id, meta);
+    return meta;
+  }
+
   const query = encodeURIComponent(`${song.title} ${song.movie}`);
   const urls = [
     `https://itunes.apple.com/search?term=${query}&entity=song&limit=10&country=IN`,
