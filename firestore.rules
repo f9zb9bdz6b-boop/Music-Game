@@ -1,0 +1,204 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Bollywood Vinyl Duel
+// ===============================================================
+//
+// Collection: rooms
+// Document ID: {roomCode} — 4-character uppercase code matching ^[A-Z2-9]{4}$
+// Fields:
+//   - code: string (required, immutable, must equal roomCode)
+//   - status: string (required, enum: 'lobby' | 'playing' | 'reveal' | 'finished')
+//   - totalRounds: int (required, enum: 5 | 10 | 15)
+//   - currentRound: int (required, range: 0..15)
+//   - songIds: list (required, size: 5..15)
+//   - hostId: string (required, immutable, size: 1..40, must exist in players map)
+//   - updatedAt: number (required, > 0)
+//   - players: map (required, size: 1..2; keys cannot be removed on update)
+//     Each entry maps playerId (string, 1..40 chars) -> player object:
+//       - id: string (required, 1..40 chars, must match map key playerId)
+//       - name: string (required, 1..24 chars)
+//       - score: number (required, >= 0, <= 100000)
+//       - stage: int (required, range: 0..4)
+//       - roundStatus: string (required, enum: 'playing' | 'correct' | 'missed')
+//       - wrongGuesses: list (required, size: <= 10)
+//       - lastRoundPoints: number (required, >= 0, <= 10000)
+//       - lastRoundStage: int or null (required, if int range: 0..4)
+//       - history: list (required, size: <= 20)
+//       - joinedAt: number (required, > 0)
+//
+// Security Model Trade-off:
+//   This casual 2-player game intentionally does not use Firebase Auth.
+//   The random 4-character room code acts as a shared capability token.
+//   `allow list: if false` prevents strangers from enumerating active rooms,
+//   and `allow delete: if false` prevents clients from deleting rooms.
+//   Because there is no verified user identity, any client that knows a room
+//   code can read or update that room within the schema bounds below.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Validate room code format (4 chars from A-Z and 2-9)
+    function isValidRoomCode(roomCode) {
+      return roomCode is string && roomCode.matches('^[A-Z2-9]{4}$');
+    }
+
+    // Validate that the map contains exactly the expected keys
+    function hasExactKeys(mapData, expectedKeys) {
+      return mapData is map
+        && mapData.keys().hasAll(expectedKeys)
+        && mapData.keys().hasOnly(expectedKeys);
+    }
+
+    // Ensure specified immutable fields are unchanged on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate a list type and maximum length
+    function isValidList(value, maxSize) {
+      return value is list && value.size() <= maxSize;
+    }
+
+    // Validate a playerId map key
+    function isValidPlayerKey(playerId) {
+      return playerId is string && playerId.size() >= 1 && playerId.size() <= 40;
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidPlayer(player, playerId) {
+      let playerKeys = [
+        'id',
+        'name',
+        'score',
+        'stage',
+        'roundStatus',
+        'wrongGuesses',
+        'lastRoundPoints',
+        'lastRoundStage',
+        'history',
+        'joinedAt'
+      ];
+
+      return hasExactKeys(player, playerKeys)
+        && player.id is string
+        && player.id.size() >= 1
+        && player.id.size() <= 40
+        && player.id == playerId
+        && player.name is string
+        && player.name.size() >= 1
+        && player.name.size() <= 24
+        && player.score is number
+        && player.score >= 0
+        && player.score <= 100000
+        && player.stage is int
+        && player.stage >= 0
+        && player.stage <= 4
+        && player.roundStatus in ['playing', 'correct', 'missed']
+        && isValidList(player.wrongGuesses, 10)
+        && player.lastRoundPoints is number
+        && player.lastRoundPoints >= 0
+        && player.lastRoundPoints <= 10000
+        && (
+          player.lastRoundStage == null
+          || (player.lastRoundStage is int && player.lastRoundStage >= 0 && player.lastRoundStage <= 4)
+        )
+        && isValidList(player.history, 20)
+        && player.joinedAt is number
+        && player.joinedAt > 0;
+    }
+
+    function isValidPlayersMap(players) {
+      return players is map
+        && players.size() >= 1
+        && players.size() <= 2
+        && isValidPlayerKey(players.keys()[0])
+        && isValidPlayer(players[players.keys()[0]], players.keys()[0])
+        && (
+          players.size() == 1
+          || (
+            isValidPlayerKey(players.keys()[1])
+            && isValidPlayer(players[players.keys()[1]], players.keys()[1])
+          )
+        );
+    }
+
+    function isValidRoom(data, roomCode) {
+      let roomKeys = [
+        'code',
+        'status',
+        'totalRounds',
+        'currentRound',
+        'songIds',
+        'hostId',
+        'updatedAt',
+        'players'
+      ];
+
+      return hasExactKeys(data, roomKeys)
+        && data.code is string
+        && data.code == roomCode
+        && data.status in ['lobby', 'playing', 'reveal', 'finished']
+        && data.totalRounds is int
+        && data.totalRounds in [5, 10, 15]
+        && data.currentRound is int
+        && data.currentRound >= 0
+        && data.currentRound <= 15
+        && data.songIds is list
+        && data.songIds.size() >= 5
+        && data.songIds.size() <= 15
+        && data.hostId is string
+        && data.hostId.size() >= 1
+        && data.hostId.size() <= 40
+        && data.updatedAt is number
+        && data.updatedAt > 0
+        && isValidPlayersMap(data.players)
+        && data.hostId in data.players;
+    }
+
+    // ===============================================================
+    // Rooms Collection
+    // ===============================================================
+
+    match /rooms/{roomCode} {
+      // Capability-token model: knowing the 4-char room code grants get access,
+      // while listing/enumerating active rooms is explicitly denied.
+      allow get: if isValidRoomCode(roomCode);
+      allow list: if false;
+
+      // Room creation must use a valid code, start in lobby with 1 player (the host),
+      // and pass full schema/bounds validation.
+      allow create: if isValidRoomCode(roomCode)
+        && isValidRoom(request.resource.data, roomCode)
+        && request.resource.data.status == 'lobby'
+        && request.resource.data.currentRound == 0
+        && request.resource.data.players.size() == 1;
+
+      // Updates (including dot-notation updates like players.<playerId>) must keep
+      // the full room schema valid, cannot alter immutable fields (code, hostId),
+      // and cannot remove existing players from the room.
+      allow update: if isValidRoomCode(roomCode)
+        && isValidRoom(request.resource.data, roomCode)
+        && areImmutableFieldsUnchanged(['code', 'hostId'])
+        && request.resource.data.players.size() >= resource.data.players.size()
+        && request.resource.data.players.keys().hasAll(resource.data.players.keys());
+
+      // Clients cannot delete rooms.
+      allow delete: if false;
+    }
+
+    // Default deny everything else.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
