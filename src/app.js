@@ -563,9 +563,16 @@ function renderPlaying() {
                       data-action="pick-song"
                       data-song-id="${escapeHtml(s.id)}"
                     >
-                      <div>
-                        <div class="sug-title">${escapeHtml(s.title)}</div>
-                        <div class="sug-sub">${escapeHtml(s.movie)} · ${escapeHtml(s.artist)}</div>
+                      <div class="sug-left">
+                        ${
+                          s.artworkUrl100
+                            ? `<img class="sug-cover" src="${escapeHtml(s.artworkUrl100)}" alt="" loading="lazy" />`
+                            : `<div class="sug-cover sug-cover-fallback" aria-hidden="true">♪</div>`
+                        }
+                        <div class="sug-info">
+                          <div class="sug-title">${escapeHtml(s.title)}</div>
+                          <div class="sug-sub">${escapeHtml(s.movie)} · ${escapeHtml(s.artist)}</div>
+                        </div>
                       </div>
                       <span class="sug-year">${s.year}</span>
                     </button>
